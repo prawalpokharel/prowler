@@ -1,0 +1,1 @@
+`app_function_identity_without_admin_privileges` check for Azure provider no longer reports `PASS` when an admin role is assigned to a user-assigned identity or below subscription scope, or when role assignments cannot be read

@@ -2,6 +2,9 @@ from dataclasses import dataclass
 from typing import List
 
 from azure.mgmt.authorization import AuthorizationManagementClient
+from azure.mgmt.authorization.v2022_04_01.models import (
+    RoleAssignment as AzureRoleAssignment,
+)
 
 from prowler.lib.logger import logger
 from prowler.providers.azure.azure_provider import AzureProvider
@@ -16,6 +19,10 @@ class IAM(AzureService):
         # so an empty or partial result there is not evidence of no assignments.
         self.role_assignments_lookup_failed: set[str] = set()
         self.role_assignments = self._get_role_assignments()
+        # Subscriptions whose assignments on resource groups and resources could
+        # not be listed completely.
+        self.subscope_role_assignments_lookup_failed: set[str] = set()
+        self.subscope_role_assignments = self._get_subscope_role_assignments()
 
     def _get_roles(self):
         logger.info("IAM - Getting roles...")
@@ -70,19 +77,8 @@ class IAM(AzureService):
                     filter="atScope()"
                 )
                 for role_assignment in all_role_assignments:
-                    role_assignments[subscription].update(
-                        {
-                            role_assignment.id: RoleAssignment(
-                                id=role_assignment.id,
-                                name=role_assignment.name,
-                                scope=role_assignment.scope,
-                                agent_id=role_assignment.principal_id,
-                                agent_type=role_assignment.principal_type,
-                                role_id=role_assignment.role_definition_id.split("/")[
-                                    -1
-                                ],
-                            )
-                        }
+                    role_assignments[subscription][role_assignment.id] = (
+                        self._to_role_assignment(role_assignment)
                     )
             except Exception as error:
                 self.role_assignments_lookup_failed.add(subscription)
@@ -90,6 +86,53 @@ class IAM(AzureService):
                     f"Subscription ID: {subscription} -- {error.__class__.__name__}[{error.__traceback__.tb_lineno}]: {error}"
                 )
         return role_assignments
+
+    def _get_subscope_role_assignments(self) -> dict[str, dict[str, "RoleAssignment"]]:
+        """Get the role assignments below the scope of each audited subscription.
+
+        `role_assignments` is listed with atScope(), which leaves out assignments
+        on resource groups and resources. They are kept apart so that the checks
+        that read `role_assignments` keep their current results.
+
+        Returns:
+            Role assignments keyed by subscription ID, then by assignment ID.
+        """
+        logger.info("IAM - Getting role assignments below subscription scope...")
+        role_assignments = {}
+        for subscription, client in self.clients.items():
+            role_assignments[subscription] = {}
+            subscope_prefix = f"/subscriptions/{subscription}/".casefold()
+            try:
+                for role_assignment in client.role_assignments.list_for_subscription():
+                    if role_assignment.scope.casefold().startswith(subscope_prefix):
+                        role_assignments[subscription][role_assignment.id] = (
+                            self._to_role_assignment(role_assignment)
+                        )
+            except Exception as error:
+                self.subscope_role_assignments_lookup_failed.add(subscription)
+                logger.error(
+                    f"Subscription ID: {subscription} -- {error.__class__.__name__}[{error.__traceback__.tb_lineno}]: {error}"
+                )
+        return role_assignments
+
+    @staticmethod
+    def _to_role_assignment(role_assignment: AzureRoleAssignment) -> "RoleAssignment":
+        """Map a role assignment from the Azure SDK to the Prowler model.
+
+        Args:
+            role_assignment: Role assignment returned by the Azure SDK.
+
+        Returns:
+            The role assignment with the bare ID of its role definition.
+        """
+        return RoleAssignment(
+            id=role_assignment.id,
+            name=role_assignment.name,
+            scope=role_assignment.scope,
+            agent_id=role_assignment.principal_id,
+            agent_type=role_assignment.principal_type,
+            role_id=role_assignment.role_definition_id.split("/")[-1],
+        )
 
 
 @dataclass

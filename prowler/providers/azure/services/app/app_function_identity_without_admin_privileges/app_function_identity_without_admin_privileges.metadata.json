@@ -9,7 +9,7 @@
   "Severity": "high",
   "ResourceType": "microsoft.web/sites",
   "ResourceGroup": "serverless",
-  "Description": "**Azure Function apps** with managed identities are evaluated for assignments to broad **administrative roles**: **Owner**, **Contributor**, **User Access Administrator**, **RBAC Administrator**.\n\nThe finding highlights functions whose identity carries elevated permissions beyond normal runtime needs.",
+  "Description": "**Azure Function apps** with system-assigned or user-assigned managed identities are evaluated for broad **administrative roles**: **Owner**, **Contributor**, **User Access Administrator**, **RBAC Administrator**, assigned at any scope, from management group to single resource.\n\nThe finding highlights functions whose identity carries elevated permissions beyond normal runtime needs.",
   "Risk": "Admin rights on a function's identity expose the control plane.\n- Confidentiality: read secrets and data\n- Integrity: alter configs, grant roles, deploy changes\n- Availability: stop or delete resources\nA runtime compromise can enable **lateral movement** and **privilege escalation** across the environment.",
   "RelatedUrl": "",
   "AdditionalURLs": [
@@ -19,9 +19,9 @@
   ],
   "Remediation": {
     "Code": {
-      "CLI": "az role assignment delete --assignee <MANAGED_IDENTITY_PRINCIPAL_ID> --scope <SCOPE_ID>",
+      "CLI": "az role assignment delete --assignee <MANAGED_IDENTITY_PRINCIPAL_ID> --role \"<ROLE_NAME>\" --scope <SCOPE_ID>",
       "NativeIaC": "",
-      "Other": "1. In the Azure portal, open the scope where the role is assigned (e.g., Subscription, Resource group, or the Function App resource)\n2. Go to Access control (IAM) > Role assignments\n3. In the Principal filter, search for the Function App's managed identity (<function-app-name>)\n4. For each assignment with role Owner, Contributor, User Access Administrator, or Role Based Access Control Administrator, click Remove\n5. Repeat steps 1-4 at all relevant scopes (subscription, resource group, and Function App) until no such admin roles remain for this identity",
+      "Other": "1. In the Azure portal, open the scope where the role is assigned, shown in the finding (e.g., Subscription, Resource group, or the Function App resource)\n2. Go to Access control (IAM) > Role assignments\n3. In the list, find the managed identity (<function-app-name> if it is system-assigned, or the name of the user-assigned identity). Other resources can share a user-assigned identity, so check what else uses it first\n4. For each assignment with role Owner, Contributor, User Access Administrator, or Role Based Access Control Administrator, click Remove\n5. Repeat steps 1-4 at all relevant scopes (management group, subscription, resource group, and resource) until no such admin roles remain for this identity",
       "Terraform": ""
     },
     "Recommendation": {
